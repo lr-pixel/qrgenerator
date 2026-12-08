@@ -6,6 +6,7 @@
   <title>Firma QR-Generator</title>
   <!-- QRCode Styling bibliotek til både PNG og SVG samt farvevalg -->
   <script src="https://unpkg.com/qr-code-styling@1.6.0-rc.1/lib/qr-code-styling.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
   <style>
     :root {
       --primary: #2563eb;
@@ -337,15 +338,62 @@
       await loadQrCodes();
     }
 
-    // 7. Download PNG eller SVG i høj opløsning (1000x1000 px)
+    // 7. Download PNG (høj opløsning) eller ren vektor-SVG (optimeret til Affinity/Illustrator)
     function downloadQr(id, navn, ext) {
-      const qr = qrInstances[id];
-      if (!qr) return;
       const cleanName = navn.toLowerCase().replace(/[^a-z0-9æøå]+/gi, "-");
-      // Midlertidigt skaler op til høj opløsning ved download
-      qr.update({ width: 1000, height: 1000 });
-      qr.download({ name: `qr-${cleanName}`, extension: ext });
-      qr.update({ width: 180, height: 180 });
+
+      if (ext === "png") {
+        const qr = qrInstances[id];
+        if (!qr) return;
+        qr.update({ width: 1200, height: 1200 });
+        qr.download({ name: `qr-${cleanName}`, extension: "png" });
+        qr.update({ width: 180, height: 180 });
+        return;
+      }
+
+      if (ext === "svg") {
+        // Hent den valgte farve fra kortet
+        const colorInput = document.querySelector(`button[onclick*="openEditModal('${id}'"]`)
+          ?.getAttribute("onclick")?.match(/#[0-9a-fA-F]{6}/);
+        const fillColor = colorInput ? colorInput[0] : "#000000";
+
+        // Generer ren QR-matrix
+        const qr = qrcode(0, "M");
+        qr.addData(getDynamicQrUrl(id));
+        qr.make();
+
+        const count = qr.getModuleCount();
+        const margin = 4; // Standard sikkerhedsmargen (quiet zone) omkring QR-koden
+        const totalSize = count + margin * 2;
+
+        // Byg én samlet, knivskarp SVG <path> uden clipPaths
+        let pathData = "";
+        for (let row = 0; row < count; row++) {
+          for (let col = 0; col < count; col++) {
+            if (qr.isDark(row, col)) {
+              const x = col + margin;
+              const y = row + margin;
+              pathData += `M${x},${y}h1v1h-1z `;
+            }
+          }
+        }
+
+        const svgContent = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalSize} ${totalSize}" width="1000" height="1000" shape-rendering="crispEdges">
+  <rect width="${totalSize}" height="${totalSize}" fill="#ffffff"/>
+  <path d="${pathData.trim()}" fill="${fillColor}"/>
+</svg>`;
+
+        const blob = new Blob([svgContent], { type: "image/svg+xml;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `qr-${cleanName}.svg`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
     }
 
     function escapeHtml(str) {
