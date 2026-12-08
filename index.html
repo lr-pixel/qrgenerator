@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Firma QR-Generator</title>
+  <!-- QRCode Styling bibliotek til både PNG og SVG samt farvevalg -->
+  <script src="https://unpkg.com/qr-code-styling@1.6.0-rc.1/lib/qr-code-styling.js"></script>
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --danger: #dc2626;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    .container { max-width: 960px; margin: 0 auto; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 20px; }
+    h1, h2, h3 { margin-top: 0; }
+    input[type="text"], input[type="url"], input[type="password"] {
+      width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 15px; margin-bottom: 12px;
+    }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    .row > * { flex: 1; min-width: 180px; }
+    button {
+      background: var(--primary); color: white; border: none; padding: 10px 16px; border-radius: 8px;
+      font-size: 14px; font-weight: 600; cursor: pointer; transition: background 0.15s;
+    }
+    button:hover { background: var(--primary-hover); }
+    button.secondary { background: #e2e8f0; color: var(--text); }
+    button.secondary:hover { background: #cbd5e1; }
+    button.danger { background: var(--danger); }
+    button.small { padding: 6px 10px; font-size: 13px; }
+    .qr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+    .qr-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; }
+    .qr-preview { display: flex; justify-content: center; padding: 12px; background: #fff; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 12px; }
+    .badge { display: inline-block; background: #dbeafe; color: #1e40af; padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .url-text { font-size: 13px; color: var(--muted); word-break: break-all; margin: 8px 0; }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+    .hidden { display: none !important; }
+    .center-box { max-width: 400px; margin: 80px auto; text-align: center; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+  </style>
+</head>
+<body>
+
+  <!-- 1. VIDERESTILLINGSVISNING (Når en QR-kode scannes) -->
+  <div id="redirect-view" class="center-box hidden">
+    <div class="card">
+      <h2 id="redirect-title">Viderestiller...</h2>
+      <p id="redirect-msg" style="color: var(--muted);">Et øjeblik, vi sender dig videre til siden.</p>
+    </div>
+  </div>
+
+  <!-- 2. LOGIN-VISNING -->
+  <div id="login-view" class="center-box hidden">
+    <div class="card">
+      <h2>Firma QR-Generator</h2>
+      <p style="color: var(--muted); font-size: 14px;">Indtast jeres firma-adgangskode for at administrere QR-koder.</p>
+      <form id="login-form">
+        <input type="password" id="password-input" placeholder="Adgangskode" required />
+        <button type="submit" style="width: 100%;">Log ind</button>
+      </form>
+      <p id="login-error" style="color: var(--danger); font-size: 14px; margin-top: 12px;"></p>
+    </div>
+  </div>
+
+  <!-- 3. ADMIN DASHBOARD -->
+  <div id="admin-view" class="container hidden">
+    <div class="topbar">
+      <h1>QR-Kode Administration</h1>
+      <button class="secondary small" onclick="logout()">Log ud</button>
+    </div>
+
+    <!-- Opret ny QR-kode -->
+    <div class="card">
+      <h3>Opret ny dynamisk QR-kode</h3>
+      <form id="create-form">
+        <div class="row">
+          <div>
+            <label style="font-size: 13px; font-weight: 600;">Navn / Kampagne</label>
+            <input type="text" id="new-name" placeholder="F.eks. Menukort eller Messestand" required />
+          </div>
+          <div>
+            <label style="font-size: 13px; font-weight: 600;">Destinations-URL</label>
+            <input type="url" id="new-url" placeholder="https://jeresfirma.dk/tilbud" required />
+          </div>
+          <div style="max-width: 120px;">
+            <label style="font-size: 13px; font-weight: 600;">QR-Farve</label>
+            <input type="color" id="new-color" value="#000000" style="height: 40px; width: 100%; padding: 2px; border-radius: 8px; border: 1px solid var(--border); cursor: pointer;" />
+          </div>
+        </div>
+        <button type="submit" id="create-btn">Opret QR-kode</button>
+      </form>
+    </div>
+
+    <!-- Liste over gemte QR-koder -->
+    <div id="loading-msg" style="text-align: center; color: var(--muted); padding: 20px;">Henter QR-koder...</div>
+    <div id="qr-list" class="qr-grid"></div>
+  </div>
+
+  <!-- MODAL TIL REDIGERING AF URL/NAVN/FARVE -->
+  <div id="edit-modal" class="hidden" style="position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; padding: 20px;">
+    <div class="card" style="width: 100%; max-width: 460px; margin: 0;">
+      <h3>Rediger QR-kode</h3>
+      <p style="font-size: 13px; color: var(--muted);">Selve QR-koden ændrer sig ikke – den peger automatisk på den nye URL.</p>
+      <form id="edit-form">
+        <input type="hidden" id="edit-id" />
+        <label style="font-size: 13px; font-weight: 600;">Navn</label>
+        <input type="text" id="edit-name" required />
+        <label style="font-size: 13px; font-weight: 600;">Destinations-URL</label>
+        <input type="url" id="edit-url" required />
+        <label style="font-size: 13px; font-weight: 600;">QR-Farve</label>
+        <input type="color" id="edit-color" style="height: 40px; width: 80px; display: block; margin-bottom: 16px;" />
+        <div class="row">
+          <button type="submit" id="save-edit-btn">Gem ændringer</button>
+          <button type="button" class="secondary" onclick="closeEditModal()">Annuller</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // INDSÆT JERES GOOGLE APPS SCRIPT WEBAPP URL HERUNDER:
+    const API_URL = "https://script.google.com/macros/s/AKfycbwqMXlA2PX5_kTRFZDrdUzvZ6H-bnNbdUKuCIAd3Qj_6lyKezFksHcFjRmo_PxmgiJKyA/exec";
+    // =========================================================================
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const scanId = urlParams.get("id");
+    let currentPassword = sessionStorage.getItem("qr_admin_pw") || "";
+    const qrInstances = {};
+
+    // Start-router: Tjek om siden åbnes via scanning (?id=...) eller som admin
+    if (scanId) {
+      handleRedirect(scanId);
+    } else if (currentPassword) {
+      showAdmin();
+    } else {
+      document.getElementById("login-view").classList.remove("hidden");
+    }
+
+    // 1. Håndter scanning og viderestilling
+    async function handleRedirect(id) {
+      document.getElementById("redirect-view").classList.remove("hidden");
+      try {
+        const res = await fetch(`${API_URL}?action=redirect&id=${encodeURIComponent(id)}`);
+        const data = await res.json();
+        if (data.status === "ok" && data.url) {
+          window.location.replace(data.url);
+        } else {
+          document.getElementById("redirect-title").textContent = "QR-kode ikke fundet";
+          document.getElementById("redirect-msg").textContent = "Dette link er desværre ikke længere aktivt.";
+        }
+      } catch (err) {
+        document.getElementById("redirect-title").textContent = "Der opstod en fejl";
+        document.getElementById("redirect-msg").textContent = "Kunne ikke forbinde til serveren. Prøv igen.";
+      }
+    }
+
+    // 2. Login-håndtering
+    document.getElementById("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pw = document.getElementById("password-input").value;
+      document.getElementById("login-error").textContent = "Tjekker adgangskode...";
+      
+      const res = await fetch(`${API_URL}?action=list&password=${encodeURIComponent(pw)}`);
+      const data = await res.json();
+      
+      if (data.status === "ok") {
+        currentPassword = pw;
+        sessionStorage.setItem("qr_admin_pw", pw);
+        document.getElementById("login-view").classList.add("hidden");
+        showAdmin(data.items);
+      } else {
+        document.getElementById("login-error").textContent = "Forkert adgangskode. Prøv igen.";
+      }
+    });
+
+    function logout() {
+      sessionStorage.removeItem("qr_admin_pw");
+      location.reload();
+    }
+
+    // 3. Vis Admin Dashboard og hent QR-koder
+    async function showAdmin(prefetchedItems = null) {
+      document.getElementById("admin-view").classList.remove("hidden");
+      if (prefetchedItems) {
+        renderList(prefetchedItems);
+      } else {
+        await loadQrCodes();
+      }
+    }
+
+    async function loadQrCodes() {
+      document.getElementById("loading-msg").classList.remove("hidden");
+      const res = await fetch(`${API_URL}?action=list&password=${encodeURIComponent(currentPassword)}`);
+      const data = await res.json();
+      document.getElementById("loading-msg").classList.add("hidden");
+      if (data.status === "ok") {
+        renderList(data.items);
+      }
+    }
+
+    // Generer den dynamiske URL, som selve QR-koden indeholder
+    function getDynamicQrUrl(id) {
+      const baseUrl = window.location.origin + window.location.pathname;
+      return `${baseUrl}?id=${id}`;
+    }
+
+    // Tegn listen af QR-koder
+    function renderList(items) {
+      document.getElementById("loading-msg").classList.add("hidden");
+      const listEl = document.getElementById("qr-list");
+      listEl.innerHTML = "";
+
+      if (items.length === 0) {
+        listEl.innerHTML = "<p style='color: var(--muted);'>Ingen QR-koder oprettet endnu.</p>";
+        return;
+      }
+
+      items.forEach(item => {
+        const card = document.createElement("div");
+        card.className = "qr-card";
+        card.innerHTML = `
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <strong>${escapeHtml(item.navn)}</strong>
+              <span class="badge">${item.scans} scans</span>
+            </div>
+            <div class="qr-preview" id="qr-canvas-${item.id}"></div>
+            <div class="url-text"><strong>Peger på:</strong><br>${escapeHtml(item.url)}</div>
+            <div style="font-size: 11px; color: var(--muted);">Oprettet: ${item.oprettet || "-"}</div>
+          </div>
+          <div class="actions">
+            <button class="small" onclick="downloadQr('${item.id}', '${escapeHtml(item.navn)}', 'png')">PNG</button>
+            <button class="small" onclick="downloadQr('${item.id}', '${escapeHtml(item.navn)}', 'svg')">SVG</button>
+            <button class="small secondary" onclick="openEditModal('${item.id}', '${escapeHtml(item.navn)}', '${escapeHtml(item.url)}', '${item.farve}')">Rediger URL</button>
+            <button class="small danger" onclick="deleteQr('${item.id}', '${escapeHtml(item.navn)}')">Slet</button>
+          </div>
+        `;
+        listEl.appendChild(card);
+
+        // Generer QR-grafikken
+        const qrCode = new QRCodeStyling({
+          width: 180,
+          height: 180,
+          type: "svg",
+          data: getDynamicQrUrl(item.id),
+          dotsOptions: { color: item.farve || "#000000", type: "rounded" },
+          backgroundOptions: { color: "#ffffff" },
+          qrOptions: { errorCorrectionLevel: "M" }
+        });
+        qrCode.append(document.getElementById(`qr-canvas-${item.id}`));
+        qrInstances[item.id] = qrCode;
+      });
+    }
+
+    // 4. Opret ny QR-kode
+    document.getElementById("create-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("create-btn");
+      btn.disabled = true;
+      btn.textContent = "Opretter...";
+
+      const payload = {
+        action: "create",
+        password: currentPassword,
+        navn: document.getElementById("new-name").value,
+        url: document.getElementById("new-url").value,
+        farve: document.getElementById("new-color").value
+      };
+
+      await fetch(API_URL, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+
+      document.getElementById("create-form").reset();
+      document.getElementById("new-color").value = "#000000";
+      btn.disabled = false;
+      btn.textContent = "Opret QR-kode";
+      await loadQrCodes();
+    });
+
+    // 5. Rediger eksisterende QR-kode
+    function openEditModal(id, navn, url, farve) {
+      document.getElementById("edit-id").value = id;
+      document.getElementById("edit-name").value = navn;
+      document.getElementById("edit-url").value = url;
+      document.getElementById("edit-color").value = farve || "#000000";
+      document.getElementById("edit-modal").classList.remove("hidden");
+    }
+
+    function closeEditModal() {
+      document.getElementById("edit-modal").classList.add("hidden");
+    }
+
+    document.getElementById("edit-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("save-edit-btn");
+      btn.disabled = true;
+      btn.textContent = "Gemmer...";
+
+      const payload = {
+        action: "update",
+        password: currentPassword,
+        id: document.getElementById("edit-id").value,
+        navn: document.getElementById("edit-name").value,
+        url: document.getElementById("edit-url").value,
+        farve: document.getElementById("edit-color").value
+      };
+
+      await fetch(API_URL, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+
+      btn.disabled = false;
+      btn.textContent = "Gem ændringer";
+      closeEditModal();
+      await loadQrCodes();
+    });
+
+    // 6. Slet QR-kode
+    async function deleteQr(id, navn) {
+      if (!confirm(`Er du sikker på, at du vil slette "${navn}"? Hvis den allerede er printet, vil den stoppe med at virke.`)) return;
+      await fetch(API_URL, {
+        method: "POST",
+        body: JSON.stringify({ action: "delete", password: currentPassword, id: id })
+      });
+      await loadQrCodes();
+    }
+
+    // 7. Download PNG eller SVG i høj opløsning (1000x1000 px)
+    function downloadQr(id, navn, ext) {
+      const qr = qrInstances[id];
+      if (!qr) return;
+      const cleanName = navn.toLowerCase().replace(/[^a-z0-9æøå]+/gi, "-");
+      // Midlertidigt skaler op til høj opløsning ved download
+      qr.update({ width: 1000, height: 1000 });
+      qr.download({ name: `qr-${cleanName}`, extension: ext });
+      qr.update({ width: 180, height: 180 });
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+  </script>
+</body>
+</html>
